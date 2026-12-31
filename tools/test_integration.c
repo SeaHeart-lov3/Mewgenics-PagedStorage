@@ -86,6 +86,53 @@ static void native_round_trip(void) {
     memset(&gs,0,sizeof gs);
     puts("Native grid: 11->6->7->10->11 centers, hits, scale, tracking and visibility passed.");
 }
+static void house_switch_test(void) {
+    static unsigned char panel_mem[0x98], parent[0xb0], owner_mem[160];
+    static unsigned char boxes[400][0x90], poses[400][0xc0];
+    static PanelTrack tracks[400];
+    void *panel=panel_mem+8,*pose=parent,*cells[400],*owner=owner_mem+8;
+    PanelTrack *first=tracks,*end=tracks+400;
+    memcpy((char*)panel+0x60,&pose,sizeof pose);
+    memcpy((char*)panel+0x70,&first,sizeof first);
+    memcpy((char*)panel+0x78,&end,sizeof end);
+    for(int i=0;i<400;i++) {
+        void *t=poses[i]+8;
+        cells[i]=boxes[i]+8;
+        memcpy((char*)cells[i]+0x40,&t,sizeof t);
+        gs_write_byte(cells[i],0x51,1);
+        gs_write_double(t,0x98,0.2); gs_write_double(t,0xa0,0.2);
+        tracks[i]=(PanelTrack){t,0,0.4+i%20,19.6-i/20,0};
+    }
+    gs_active=1;
+    for(int pass=0;pass<12;pass++) {
+        owner_mem[8+0x48]=0;
+        gs.owner=owner;
+        gs.panels[0]=panel;
+        gs.panel_refs[0]=gs_reference(panel);
+        gs.native_columns[0]=20;
+        gs.span[0]=20;
+        gs.background_count=400;
+        assert(capture_native_cells(&gs,cells));
+        arrange_native_cells(6);
+        gs.suppressed=1;
+        assert(!gs_byte(cells[399],0x51));
+        if(pass%2){
+            PanelTrack tmp=tracks[0]; tracks[0]=tracks[399]; tracks[399]=tmp;
+        }
+        owner_mem[8+0x48]=1;
+        gs_capture(owner);
+        assert(!gs.owner && !gs.suppressed);
+        for(int i=0;i<400;i++) {
+            assert(gs_byte(cells[i],0x51));
+            assert(gs_double(poses[i]+8,0x98)==0.2);
+            assert(fabs(gs_double(poses[i]+8,0x80)-(0.4+i%20))<1e-9);
+            assert(fabs(gs_double(poses[i]+8,0x88)-(19.6-i/20))<1e-9);
+        }
+    }
+    gs_active=0;
+    puts("House 20x20 -> 6x6 -> quest: all 400 cells restored across 12 switches.");
+}
+
 static void equipment_round_trip(void) {
     static unsigned char boxes[121][0x90], poses[121][0xc0];
     void *cells[121];
@@ -415,6 +462,7 @@ int main(void) {
     home_after_adventure();
     full_warning();
     native_round_trip();
+    house_switch_test();
     equipment_round_trip();
     book_ready=1;
     gs_mode=2;

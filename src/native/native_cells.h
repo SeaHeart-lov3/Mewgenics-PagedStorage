@@ -132,9 +132,36 @@ static void restore_native_cells(void) {
         return;
     }
     GSCell panel=gs_panel_position(&gs);
+    /* Track order can change when native controls are added or removed.
+       Resolve by transform identity, never write a stale index. */
+    uintptr_t first=(uintptr_t)gs_ptr(gs.panels[0],0x70);
+    uintptr_t end=(uintptr_t)gs_ptr(gs.panels[0],0x78);
+    PanelTrack tracks[2000];
+    int count=0;
+    if(first && end>first && end-first<=sizeof tracks &&
+       (end-first)%sizeof(PanelTrack)==0 && gs_read((void*)first,tracks,end-first))
+        count=(int)((end-first)/sizeof(PanelTrack));
     for(int i=0;i<gs.background_count;i++) {
-        const NativeCell *c=&gs.background[i];
-        place_native_cell(c,panel,c->offset,c->scale,c->visible);
+        NativeCell *c=&gs.background[i];
+        if(!gs_reference_valid(c->renderer) || !gs_reference_valid(c->transform)) continue;
+        int k=c->track;
+        if(k<0 || k>=count || tracks[k].transform!=c->transform.pointer ||
+           tracks[k].generation!=c->transform.generation) {
+            k=0;
+            while(k<count && (tracks[k].transform!=c->transform.pointer ||
+                  tracks[k].generation!=c->transform.generation)) ++k;
+        }
+        if(k<count) {
+            c->track=k;
+            gs_write_double((void*)(first+sizeof(PanelTrack)*k),0x10,c->offset.x);
+            gs_write_double((void*)(first+sizeof(PanelTrack)*k),0x18,c->offset.y);
+        }
+        void *t=c->transform.pointer;
+        gs_write_double(t,0x80,panel.x+c->offset.x);
+        gs_write_double(t,0x88,panel.y+c->offset.y);
+        gs_write_double(t,0x98,c->scale.x);
+        gs_write_double(t,0xa0,c->scale.y);
+        gs_write_byte(c->renderer.pointer,0x51,c->visible);
     }
 }
 

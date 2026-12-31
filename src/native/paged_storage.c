@@ -10,7 +10,7 @@
 #include "build_guard.h"
 #include "pages.h"
 
-#define GS_VERSION "0.2.17"
+#define GS_VERSION "0.2.18"
 #define GS_MAX_ITEMS 1024
 #define GS_MAX_BACKGROUNDS 800
 #define GS_COORD_LIMIT 2048
@@ -154,6 +154,10 @@ static GSReference gs_candidate;
 static int gs_candidate_equipment;
 static int gs_opened;
 static int gs_capturing;
+static int gs_house_rebuilding;
+static void __cdecl gs_grid(void *owner);
+static void gs_leave_house_view(void);
+static int gs_normal_house(void *owner);
 static void gs_clear_drag(void);
 static int gs_house_activity;
 static void *gs_camera;
@@ -196,15 +200,19 @@ static int gs_int(const void *p, size_t off);
 
 static void gs_ui_refresh(void) {
     DWORD now = GetTickCount();
-    if (gs_capturing || now == gs_ui.last_ui_tick) return;
+    if (gs_house_rebuilding || gs_capturing || now == gs_ui.last_ui_tick) return;
     gs_ui.last_ui_tick = now;
+    if (!gs.equipment && gs_reference_valid(gs.owner_ref) && !gs_normal_house(gs.owner)) {
+        gs_leave_house_view();
+        return;
+    }
     if (!gs_view_live() && gs_reference_valid(gs_candidate)) {
         if (gs_candidate_equipment) gs_capture_equip(gs_candidate.pointer);
         else gs_capture(gs_candidate.pointer);
     }
     int open = gs_is_open();
     if (!open) {
-        if (gs_opened) {
+        if (gs_opened || gs.suppressed) {
             gs_clear_drag();
             gs_restore_native();
             gs_ui.captured_click = gs_ui.press_kind = 0;
@@ -579,7 +587,7 @@ static void gs_clear_drag(void) {
 #include "input.h"
 
 static void __cdecl gs_update(void *instance) {
-    if (!gs_active) {
+    if (!gs_active || gs_house_rebuilding) {
         original_drawer_update(instance);
         return;
     }
@@ -626,6 +634,9 @@ static double *__cdecl gs_mouse_position(void *camera, double *point) {
 }
 
 static void gs_leave_house_view(void) {
+    /* The grid callback is not the only entry to quest mode. Restore the
+       tracked geometry before releasing its only native snapshot. */
+    gs_restore_native();
     gs_clear_drag();
     gs_ui.captured_click=gs_ui.press_kind=0;
     gs_hide_all();
@@ -637,19 +648,19 @@ static void gs_leave_house_view(void) {
 }
 
 static void __cdecl gs_grid(void *owner) {
-    if (!gs_active) {
+    if (!gs_active || gs_house_rebuilding) {
         original_grid(owner);
         return;
     }
+    /* Native layout calls can poll the mouse or update drawers before the
+       new grid is complete. Capture only the finished panel. */
+    gs_house_rebuilding=1;
     gs_candidate = gs_reference(owner);
     gs_candidate_equipment = 0;
-    gs_restore_native();
-    if(!gs_normal_house(owner)) {
-        gs_leave_house_view();
-        original_grid(owner);
-        return;
-    }
+    if(gs_normal_house(owner)) gs_restore_native();
+    else gs_leave_house_view();
     original_grid(owner);
+    gs_house_rebuilding=0;
     gs_capture(owner);
 }
 
@@ -747,16 +758,14 @@ static int gs_capture_try(void *owner) {
 
 static void gs_capture(void *owner) {
     if (!gs_active) return;
-    if (gs_capturing) return;
+    if (gs_house_rebuilding || gs_capturing) return;
     if(!gs_normal_house(owner)) {
         if(gs.owner || gs_opened) gs_leave_house_view();
         return;
     }
     gs_capturing = 1;
     if (!gs_capture_try(owner)) {
-        gs_opened = 0;
-        memset(&gs, 0, sizeof(gs));
-        gs_ui_update();
+        gs_leave_house_view();
     }
     gs_capturing = 0;
 }

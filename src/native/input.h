@@ -17,8 +17,7 @@ static void leave_pages(void) {
         gs_ui_update();
         return;
     }
-    original_grid(gs.owner);
-    gs_capture(gs.owner);
+    gs_grid(gs.owner);
     for(int i=0;i<gs.count;++i) {
         GSDrawer *d=&gs.drawers[i];
         GSDrawerState snapshot;

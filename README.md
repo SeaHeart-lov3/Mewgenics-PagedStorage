@@ -4,7 +4,7 @@ Organize items across numbered pages at home and use the same layout when choosi
 
 **Windows · Steam · Mewgenics 1.2.21765 (build 27561992)**
 
-[Download v0.2.17 for Steam](https://github.com/SeaHeart-lov3/Mewgenics-PagedStorage/releases/download/v0.2.17/PagedStorage-0.2.17-Steam.zip) · [English and Chinese instructions](package/README.txt)
+[Download v0.2.18 for Steam](https://github.com/SeaHeart-lov3/Mewgenics-PagedStorage/releases/download/v0.2.18/PagedStorage-0.2.18-Steam.zip) · [English and Chinese instructions](package/README.txt)
 
 ## Install
 
@@ -20,9 +20,9 @@ Exit the game and Steam. Run the new `Install.bat` directly. It backs up all pag
 
 ## Recover a layout
 
-Version 0.2.17 fixes a bug where opening the game's Quest Items view at home could replace your categories. Upgrade before switching views again. If you already reorganized your items, keep your layout by skipping recovery.
+Version 0.2.18 fixes grid alignment when switching storage views. Version 0.2.17 fixed a bug where opening the game's Quest Items view at home could replace your categories. Upgrade before switching views again. If you already reorganized your items, keep your layout by skipping recovery.
 
-1. Close the game. Run Restore.bat from the extracted v0.2.17 folder.
+1. Close the game. Run Restore.bat from the extracted v0.2.18 folder.
 2. Select the correct slot and backup date. Press Enter to cancel. Your current layout is backed up before recovery.
 3. Open the ordinary home storage in that save. The mod matches items in your current inventory to the selected layout. Consumed items are skipped. Unmatched items go on a new last page. Identical copies may exchange positions.
 
