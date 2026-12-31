@@ -7,11 +7,14 @@ static int gs_quest_page(int page) {
     return gs.equipment && page == ps_house_pages(&book);
 }
 
+#include "recovery.h"
+
 static void save_pages(void) {
-    if(!book_ready || gs.equipment) return;
+    if(!book_ready || gs.equipment || (gs.owner && !gs_normal_house(gs.owner))) return;
     book.enabled=gs_mode==2;
     if(!book_dirty && ps_book_equal(&saved_book,&book)) return;
-    if(ps_save(&book,gs_layout_file)!=1) {
+    if(!ps_normal_layout(&book)) {gs_report("Refused non-storage layout.");return;}
+    if(!ps_history(gs_layout_file,&saved_book,&book) || ps_save(&book,gs_layout_file)!=1) {
         gs_layout_error("save pages",GetLastError());
         book_dirty=1;
         return;
@@ -49,6 +52,7 @@ static void gs_sync_items(const PSItem *live, int n, int dest, int reload) {
 
 static void sync_storage(void) {
     static int last_trash;
+    if(!gs.equipment && !gs_normal_house(gs.owner)) return;
     wchar_t path[MAX_PATH];
     if(!gs_campaign_file(path)) {
         book_ready=0;
@@ -110,7 +114,20 @@ static void sync_storage(void) {
         int receiving=!reload && gs_mode==2 && (returning_from_trash ||
             (gs.items[1]<last_trash && n>book.count));
         last_trash=gs.items[1];
-        gs_sync_items(live,n,receiving?book.current:0,reload);
+        if(n!=gs.items[0] || !ps_inventory_ok(live,n)) {
+            gs_report("Incomplete, duplicate or quest inventory. Native view retained.");
+            book_ready=0; gs_mode=1; return;
+        }
+        int restored=reload ? ps_restore_request(path,&book,live,n) : 0;
+        if(!restored) gs_sync_items(live,n,receiving?book.current:0,reload);
+        if(restored<0 || !ps_same_inventory(&book,live,n)) {
+            gs_report("Layout mismatch or recovery failed; original inventory retained.");
+            book_ready=0; gs_mode=1; return;
+        }
+        if(restored>0) {
+            saved_book=book;
+            gs_report("Manual restore merged with current storage.");
+        }
     }
     if(reload) {
         wcscpy(gs_layout_file,path);
@@ -214,7 +231,7 @@ static void gs_present_drawer(GSDrawer *d) {
 }
 
 static void gs_apply_grid(void) {
-    if(!book_ready || gs_mode!=2) return;
+    if(!book_ready || gs_mode!=2 || (!gs.equipment && gs.owner && !gs_normal_house(gs.owner))) return;
     int equipment=gs.equipment;
     for(int i=0;i<gs.count;i++) {
         GSDrawer *d=&gs.drawers[i];

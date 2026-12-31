@@ -252,6 +252,17 @@ static void equipment_layout_read_only(void) {
     assert(book.current==1 && book.enabled==1 && book_dirty==1);
 
     gs.equipment=0;
+    /* A native quest view must not replace the home layout, even empty. */
+    unsigned char owner[128]={0};
+    gs.owner=owner;
+    owner[0x48]=1;
+    assert(!gs_normal_house(owner));
+    save_pages();
+    assert(ps_load(&loaded,path)==1 && ps_book_equal(&loaded,&disk));
+    owner[0x48]=0;
+    assert(gs_normal_house(owner));
+    saved_book=disk;
+    ps_sync(&book,(PSItem[]){{1,10,1,0},{2,10,1,0},{4,10,1,0}},3,0,1);
     save_pages();
     assert(ps_load(&loaded,path));
     assert(ps_book_equal(&loaded,&book));
@@ -339,7 +350,67 @@ static void pinned_quest_tab(void) {
     puts("Pinned quest tab: 1..401 numeric pages, scroll, empty and home cases passed.");
 }
 
+static int native_quest_calls;
+static void __cdecl mock_quest_grid(void *owner) {
+    assert(!gs_normal_house(owner));
+    native_quest_calls++;
+}
+
+static void recovery_test(void) {
+    wchar_t temp[MAX_PATH],path[MAX_PATH],request[MAX_PATH+40],snapshot[MAX_PATH+40];
+    assert(GetTempPathW(MAX_PATH,temp));
+    assert(GetTempFileNameW(temp,L"PSR",0,path));
+    swprintf(request,MAX_PATH+40,L"%ls.restore",path);
+    PSBook old={0},current={0},disk;
+    PSItem prev[]={{1,50,1,0},{2,50,2,0},{3,33,0,0},{4,22,1,0}};
+    assert(ps_sync(&old,prev,4,0,0));
+    assert(ps_drop(&old,4,1,-1));
+    assert(ps_save(&old,request));
+    PSItem now[]={{4,50,2,0},{12,22,0,0},{13,90,1,0},{15,50,1,0},{16,50,3,0}};
+    assert(ps_sync(&current,now,5,0,0));
+    assert(ps_save(&current,path));
+    PSItem invalid[]={{7,2,1,0},{7,3,0,0}};
+    assert(ps_restore_request(path,&current,invalid,2)==-1);
+    assert(ps_restore_request(path,&current,NULL,0)==-1);
+    assert(ps_load(&disk,path)==1 && ps_book_equal(&disk,&current));
+    assert(ps_restore_request(path,&current,now,5)==1);
+    assert(ps_same_inventory(&current,now,5));
+    assert(ps_at(&current,0,0)==15 && ps_at(&current,0,1)==4);
+    assert(ps_at(&current,1,0)==12 && ps_at(&current,2,0)==13 && ps_at(&current,2,1)==16);
+    assert(ps_load(&disk,path)==1 && ps_book_equal(&disk,&current));
+    assert(!ps_restore_request(path,&current,now,5));
+    for(int i=0;i<12;i++){
+        PSBook next=current;
+        next.entries[0].item.condition++;
+        assert(ps_history(path,&current,&next));
+        current=next;
+    }
+    for(int i=0;i<=10;i++) {
+        swprintf(snapshot,MAX_PATH+40,L"%ls.history-%d",path,i);
+        assert(ps_load(&disk,snapshot)==(i<10));
+        if(i<10) assert(DeleteFileW(snapshot));
+    }
+    /* Run the real hook against the native quest-mode discriminator. */
+    unsigned char owner[160]={0};
+    void *obj=owner+16;
+    owner[16+0x48]=1;
+    gs_active=gs_opened=book_ready=1;
+    gs_mode=2;
+    gs_ui.drag_active=gs_ui.captured_click=1;
+    original_grid=mock_quest_grid;
+    book=old;
+    gs_grid(obj);
+    assert(native_quest_calls==1 && !gs_opened && !book_ready && !gs_ui.drag_active &&
+           !gs_ui.captured_click && !gs.owner && ps_book_equal(&book,&old));
+    gs_candidate=(GSReference){0};
+    gs_active=0;
+    original_grid=NULL;
+    assert(DeleteFileW(path));
+    puts("Quest bypass, manual recovery, reused IDs, duplicate items, changed condition and 10 snapshots passed.");
+}
+
 int main(void) {
+    recovery_test();
     pinned_quest_tab();
     home_after_adventure();
     full_warning();

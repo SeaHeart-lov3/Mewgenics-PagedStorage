@@ -10,7 +10,7 @@
 #include "build_guard.h"
 #include "pages.h"
 
-#define GS_VERSION "0.2.16"
+#define GS_VERSION "0.2.17"
 #define GS_MAX_ITEMS 1024
 #define GS_MAX_BACKGROUNDS 800
 #define GS_COORD_LIMIT 2048
@@ -315,6 +315,13 @@ static int gs_house_active(void) {
            state.active && (state.active == gs.panels[0] || state.active == gs.panels[1]);
 }
 
+/* In this build the native house iterator compares owner+0x48 with 1
+   for quest items. Only mode zero represents the complete ordinary store. */
+static int gs_normal_house(void *owner) {
+    int mode;
+    return owner && gs_read((char*)owner+0x48,&mode,sizeof mode) && mode==0;
+}
+
 static int gs_is_open(void) {
     if (!gs_view_live()) return 0;
     void *scene = gs.scene_ref.pointer;
@@ -325,6 +332,7 @@ static int gs_is_open(void) {
         void *entity = gs.entity_ref.pointer;
         return gs_int(gs.owner, 0x58) == 1 && entity && gs_ptr(entity, 8) == scene;
     }
+    if (!gs_normal_house(gs.owner)) return 0;
     if (gs_ptr(gs.panels[0], 0x20) != scene || !gs_ptr(gs.panels[0], 0x18)) return 0;
     void *active = gs_ptr(gs.manager_ref.pointer, 0x58);
     return active == gs.panels[0] || active == gs.panels[1];
@@ -581,15 +589,17 @@ static void __cdecl gs_update(void *instance) {
     }
     /* The initial native build can precede scene activation. The drawer
        supplies its owner even if no sort or grid rebuild has fired yet. */
-    if (!gs.owner && !gs_reference_valid(gs_candidate))
+    if (!gs.owner && !gs_reference_valid(gs_candidate)) {
         gs_candidate = gs_reference(gs_ptr(instance, 0x38));
+        gs_candidate_equipment = 0;
+    }
     GSDrawer *d = gs_find_in_view(instance);
     if (!d) {
         original_drawer_update(instance);
         gs_ui_refresh();
         return;
     }
-    int active = gs_house_active();
+    int active = gs_normal_house(gs.owner) && gs_house_active();
     if (d == &gs.drawers[0] && gs_house_activity != (active ? 1 : 2)) {
         gs_house_activity = active ? 1 : 2;
         gs_report(active ? "House inventory active: grid layout resumed."
@@ -615,6 +625,17 @@ static double *__cdecl gs_mouse_position(void *camera, double *point) {
     return result;
 }
 
+static void gs_leave_house_view(void) {
+    gs_clear_drag();
+    gs_ui.captured_click=gs_ui.press_kind=0;
+    gs_hide_all();
+    gs_opened=0;
+    gs_house_activity=0;
+    gs_mode=1;
+    book_ready=0;
+    memset(&gs,0,sizeof gs);
+}
+
 static void __cdecl gs_grid(void *owner) {
     if (!gs_active) {
         original_grid(owner);
@@ -623,6 +644,11 @@ static void __cdecl gs_grid(void *owner) {
     gs_candidate = gs_reference(owner);
     gs_candidate_equipment = 0;
     gs_restore_native();
+    if(!gs_normal_house(owner)) {
+        gs_leave_house_view();
+        original_grid(owner);
+        return;
+    }
     original_grid(owner);
     gs_capture(owner);
 }
@@ -722,6 +748,10 @@ static int gs_capture_try(void *owner) {
 static void gs_capture(void *owner) {
     if (!gs_active) return;
     if (gs_capturing) return;
+    if(!gs_normal_house(owner)) {
+        if(gs.owner || gs_opened) gs_leave_house_view();
+        return;
+    }
     gs_capturing = 1;
     if (!gs_capture_try(owner)) {
         gs_opened = 0;

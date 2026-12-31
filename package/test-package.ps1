@@ -1,8 +1,8 @@
 ﻿$ErrorActionPreference='Stop'
 $dir=[IO.Directory]::CreateDirectory("$PWD\build\安装 测试-$([guid]::NewGuid())").FullName
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.16-Steam.zip",$dir)
-$stage="$dir\PagedStorage-0.2.16-Steam"
+[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.17-Steam.zip",$dir)
+$stage="$dir\PagedStorage-0.2.17-Steam"
 . "$stage\data\setup.ps1"
 $steam="$dir\Steam"
 $lib="$dir\游戏 库"
@@ -50,9 +50,25 @@ foreach($prior in '','-windowed -modpaths \"D:\\other mod\"','-windowed'){
     }
     Invoke-Package $steam install
     if((Get-FileHash $dll).Hash -ne $expected -or [IO.File]::ReadAllText($cfg) -cne $installed){throw 'upgrade'}
-    $last=Get-ChildItem "$game\.PagedStorage-backups" -Directory|Sort-Object Name|Select-Object -Last 1
+    $last=Get-ChildItem "$game\.PagedStorage-backups" -Directory|Where-Object Name -match '^\d{8}-'|Sort-Object Name|Select-Object -Last 1
     if((Get-Content "$($last.FullName)\PagedStorageLayouts\test.pages") -ne 'TEST'){throw 'layout backup'}
     Invoke-Package $steam install
+    if(!$prior){
+        $name='campaign01-1234567890abcdef.pages'
+        $target="$game\mods\PagedStorageLayouts\$name"
+        $bytes=New-Object byte[] 48
+        [BitConverter]::GetBytes([int]0x4B425350).CopyTo($bytes,0)
+        $bytes[4]=2;$bytes[8]=1;$bytes[24]=7;$bytes[32]=17
+        [IO.File]::WriteAllBytes("$target.history-0",$bytes)
+        $bytes[20]=2;$bytes[44]=1
+        [IO.File]::WriteAllBytes($target,$bytes)
+        [IO.File]::WriteAllBytes("$target.history-1",$bytes)
+        $choices=@(Get-LayoutChoices $game)
+        if($choices.Count -ne 1 -or $choices[0].Count -ne 1){throw 'backup filtering'}
+        $hash=(Get-FileHash $target).Hash
+        Request-LayoutRestore $game $choices[0]
+        if((Get-FileHash $target).Hash -ne $hash -or (Get-FileHash "$target.restore").Hash -ne $choices[0].Hash){throw 'restore request'}
+    }
     Invoke-Package $steam uninstall
     if([IO.File]::ReadAllText($cfg) -cne $raw -or (Get-Content $layout) -ne 'TEST'){throw 'config'}
     if($prior){if((Get-Content "$game\mods\PagedStorage.dll") -ne 'old' -or !(Test-Path "$game\version.dll")){throw 'old'}}

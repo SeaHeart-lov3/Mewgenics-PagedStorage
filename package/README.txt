@@ -1,4 +1,4 @@
-Version v0.2.16
+Version v0.2.17
 Compatible with Mewgenics 1.2.21765
 
 
@@ -43,13 +43,18 @@ Uninstall
 Uninstalling the mod keeps your game saves and page layouts.
 
 
+Recover a layout (optional)
+1. Exit the game and run Restore.bat. Select the slot and backup date. Press Enter to cancel.
+2. Open normal home storage. Consumed items are skipped. Unmatched items go on a new last page.
+Recovery changes sorting only. Skip this step if you already reorganized your items. The mod keeps ten previous layouts per slot.
+
 Notes
 - The mod preserves the original storage capacity and saves page layouts separately.
 - Game updates may require a new version of the mod.
 - We strongly recommend backing up your saves before installing the mod!
 
 
-版本：v0.2.16
+版本：v0.2.17
 适配游戏版本：1.2.21765
 
 
@@ -93,6 +98,11 @@ Notes
 2. 双击 Uninstall.bat。
 卸载后保留游戏存档和分页布局数据。
 
+
+恢复分类（可选）
+1. 退出游戏，运行 Restore.bat，按存档和日期选择备份。直接按回车取消。
+2. 打开家庭普通仓库。已消耗物品自动跳过，未匹配的物品集中到最后一个新页面。
+只恢复分类，不修改游戏存档。已重新整理的玩家无需恢复。每个存档保留最近 10 份历史布局。
 
 注意事项
 - 本 MOD 不修改原版仓库容量，分页数据独立保存。

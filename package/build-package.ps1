@@ -4,7 +4,7 @@ Push-Location "$PSScriptRoot\.."
 try{
     & .\build.ps1
     $dest=[IO.Path]::GetFullPath("$PWD\dist")
-    $name='PagedStorage-0.2.16-Steam'
+    $name='PagedStorage-0.2.17-Steam'
     $stage="$dest\$name"
     $data="$stage\data"
     $files="$data\files"
@@ -21,8 +21,8 @@ try{
     Copy-Item licenses/ImprovedInventory-LICENSE.txt "$data\ImprovedInventory-LICENSE.txt" -Force
     Copy-Item licenses/Mewjector-LICENSE.txt "$data\Mewjector-LICENSE.txt" -Force
     Copy-Item package/setup.ps1 $data -Force
-    foreach($mode in 'install','uninstall'){
-        $label=if($mode -eq 'install'){'Install'}else{'Uninstall'}
+    foreach($mode in 'install','uninstall','restore'){
+        $label=if($mode -eq 'install'){'Install'}elseif($mode -eq 'restore'){'Restore'}else{'Uninstall'}
         @('@echo off','setlocal',('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0data\setup.ps1" '+$mode),'set "rc=%errorlevel%"','pause','exit /b %rc%') -join "`r`n"|Set-Content "$stage\$label.bat" -Encoding ASCII
     }
     Copy-Item package/README.txt $stage -Force

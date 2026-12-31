@@ -141,12 +141,83 @@ function Update-PagedStorage($game,$store,$payload){
     }
     Write-Host "更新完成。已保留分页布局，备份位于 $backup"
 }
+function Get-LayoutInfo($file){
+    $bytes=[IO.File]::ReadAllBytes($file.FullName)
+    if($bytes.Length -lt 44 -or [BitConverter]::ToUInt32($bytes,0) -ne 0x4B425350){return}
+    $version=[BitConverter]::ToInt32($bytes,4)
+    if($version -notin 1,2){return}
+    $start=16+4*$version
+    $count=[BitConverter]::ToInt32($bytes,8)
+    if($count -lt 1 -or $count -gt 400 -or $bytes.Length -ne $start+24*$count){return}
+    if($version -eq 2 -and [BitConverter]::ToInt32($bytes,20) -ne 0){return}
+    $seen=@{};$last=-1
+    for($i=$start;$i -lt $bytes.Length;$i+=24){
+        $id=[BitConverter]::ToUInt64($bytes,$i)
+        $page=[BitConverter]::ToInt32($bytes,($i+20))
+        if(!$id -or $seen.ContainsKey($id) -or ![BitConverter]::ToUInt64($bytes,($i+8)) -or $page -lt 0 -or $page -lt $last -or $page -gt $last+1){return}
+        $seen[$id]=1;$last=$page
+    }
+    $current=[BitConverter]::ToInt32($bytes,12)
+    if($current -lt 0 -or $current -gt $last+1 -or [BitConverter]::ToInt32($bytes,16) -notin 0,1){return}
+    $name=$file.Name -replace '\.history-\d$',''
+    if($name -notmatch '^campaign\d\d-[0-9a-f]{16}\.pages$'){return}
+    [pscustomobject]@{Name=$name;File=$file.FullName;Date=$file.LastWriteTime;Count=$count;Pages=$last+1;Hash=(Get-FileHash -LiteralPath $file.FullName).Hash}
+}
+function Get-LayoutChoices($game){
+    $all=@()
+    $base="$game\mods\PagedStorageLayouts"
+    if(Test-Path -LiteralPath $base){
+        $all+=@(Get-ChildItem -LiteralPath $base -File -Filter '*.pages.history-*')
+    }
+    if(Test-Path -LiteralPath "$game\.PagedStorage-backups"){
+        foreach($dir in Get-ChildItem -LiteralPath "$game\.PagedStorage-backups" -Directory){
+            $folder=Join-Path $dir.FullName 'PagedStorageLayouts'
+            if(Test-Path -LiteralPath $folder){$all+=@(Get-ChildItem -LiteralPath $folder -File -Filter '*.pages')}
+        }
+    }
+    $seen=@{}
+    foreach($file in $all|Sort-Object LastWriteTime -Descending){
+        $record=Get-LayoutInfo $file
+        if(!$record){continue}
+        $key=$record.Name+$record.Hash
+        if(!$seen[$key]){$seen[$key]=1;$record}
+    }
+}
+function Request-LayoutRestore($game,$record){
+    if(Get-Process Mewgenics -ErrorAction SilentlyContinue){throw '请先退出游戏 / Exit the game first.'}
+    $name=$record.Name
+    $check=Get-LayoutInfo (Get-Item -LiteralPath $record.File)
+    if(!$check -or $check.Name -ne $name -or $check.Hash -ne $record.Hash){throw 'Backup changed.'}
+    $target="$game\mods\PagedStorageLayouts\$name"
+    $backup=Join-Path $game ('.PagedStorage-backups\before-restore-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'))
+    if([IO.File]::Exists($target)){Copy-Checked $target "$backup\PagedStorageLayouts\$name"}
+    $tmp="$target.$([guid]::NewGuid()).tmp"
+    Copy-Checked $record.File $tmp
+    try{[IO.File]::Move($tmp,"$target.restore")}
+    finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+    Write-Host "已排队 / Queued $name. Open home storage to merge. 进入普通仓库后合并。"
+}
+function Show-LayoutRestore($game){
+    $dll='mods\PagedStorage.dll'
+    if((Get-FileHash -LiteralPath "$game\$dll").Hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\files\$dll").Hash){throw '请先安装此版本 / Install this version first.'}
+    $choices=@(Get-LayoutChoices $game)
+    if(!$choices.Count){throw '没有找到有效备份 / No valid backups found.'}
+    for($i=0;$i -lt $choices.Count;$i++){
+        $x=$choices[$i]
+        Write-Host ('[{0}] Slot {1}   {2:yyyy-MM-dd HH:mm:ss}   {3} items   {4} pages' -f ($i+1),$x.Name.Substring(8,2),$x.Date,$x.Count,$x.Pages)
+    }
+    $answer=Read-Host '恢复布局将替换当前分类，物品以当前库存为准。Choose a layout to replace current sorting (Enter to cancel)'
+    if(!$answer){return}
+    if($answer -notmatch '^[1-9]\d*$' -or [int]$answer -gt $choices.Count){throw 'Invalid selection.'}
+    Request-LayoutRestore $game $choices[([int]$answer-1)]
+}
 function Invoke-Package($root,$mode){
     $game=Find-Game $root
     $store=Join-Path $game '.PagedStorage-install'
     $manifest="$store\state.json"
     $files=@('mods\PagedStorage.dll','mods\PagedStorage\modinfo.gon','mods\PagedStorage\swfs\swflist.gon.append','mods\PagedStorage\swfs\paged_storage.swf','version.dll','chainloader.ini')
     Write-Host $game
+    if($mode -eq 'restore'){Show-LayoutRestore $game;return}
     if($mode -eq 'uninstall'){
         if(![IO.File]::Exists($manifest)){throw '未找到本安装包的安装记录，未删除任何游戏文件。'}
         $state=Get-Content -LiteralPath $manifest -Raw -Encoding UTF8|ConvertFrom-Json
@@ -238,8 +309,8 @@ function Invoke-Package($root,$mode){
 }
 if($MyInvocation.InvocationName -ne '.'){
     try{
-        if($args[0] -notin 'install','uninstall'){throw '请运行安装或卸载脚本。'}
-        if(Get-Process -Name steam,Mewgenics -ErrorAction SilentlyContinue){throw '请完全退出游戏和 Steam（托盘右键退出），再运行本脚本。'}
+        if($args[0] -notin 'install','uninstall','restore'){throw '请运行安装或卸载脚本。'}
+        if($args[0] -ne 'restore' -and (Get-Process -Name steam,Mewgenics -ErrorAction SilentlyContinue)){throw '请完全退出游戏和 Steam（托盘右键退出），再运行本脚本。'}
         $root=(Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam').SteamPath
         Invoke-Package $root $args[0]
     }catch{Write-Host $_.Exception.Message -ForegroundColor Red;exit 1}
