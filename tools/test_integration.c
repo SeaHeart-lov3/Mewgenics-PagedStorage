@@ -304,7 +304,43 @@ static void home_after_adventure(void) {
     puts("Home sync: expired rows, reused IDs, compact grid and empty inventory passed.");
 }
 
+static void pinned_quest_tab(void) {
+    memset(&gs,0,sizeof gs);
+    gs.span[0]=600;
+    double star[]={TAB_X+20,TAB_Y-TAB_STEP+20};
+    int counts[]={1,9,10,11,12,401};
+    for(int k=0;k<6;k++) for(int quest=0;quest<=1;quest++) {
+        int pages=counts[k];
+        memset(&book,0,sizeof book);
+        for(int i=0;i<pages-1;i++)
+            book.entries[book.count++]=(PSEntry){{i+1,42,1,0},i};
+        if(quest) {
+            book.entries[book.count++]=(PSEntry){{900,82,1,1},pages};
+            book.quest_page=pages+1;
+        }
+        gs.equipment=1;
+        assert(gs_view_pages()==pages+1 && gs_quest_page(pages));
+        for(int first=0;first==0 || first+TAB_ROWS<=pages;first++) {
+            tab_first=first;
+            book.current=tab_at(star);
+            assert(book.current==pages);
+            reveal_tab();
+            assert(tab_first==first && tab_at(star)==pages);
+            for(int i=0;i<TAB_ROWS;i++) {
+                double pt[]={TAB_X+20,TAB_Y+i*TAB_STEP+20};
+                assert(tab_at(pt)==(first+i<pages ? first+i : -1));
+            }
+        }
+        gs.equipment=0;
+        assert(tab_at(star)==-1 && gs_view_pages()==pages);
+    }
+    tab_first=0;
+    memset(&book,0,sizeof book);
+    puts("Pinned quest tab: 1..401 numeric pages, scroll, empty and home cases passed.");
+}
+
 int main(void) {
+    pinned_quest_tab();
     home_after_adventure();
     full_warning();
     native_round_trip();

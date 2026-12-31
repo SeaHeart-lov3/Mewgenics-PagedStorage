@@ -136,11 +136,11 @@ static unsigned char __cdecl gs_mouse(void *input, void *event) {
         }
         return 1;
     }
-    if(type==1027 && gs_view_pages()>TAB_ROWS && page_point(p) && tab_at(p)>=0) {
+    if(type==1027 && ps_house_pages(&book)>TAB_ROWS && page_point(p) && tab_at(p)>=0) {
         float wheel=0;
         gs_read((char*)event+0x1c,&wheel,sizeof wheel);
         if(gs_int(event,0x20)==1) wheel=-wheel;
-        if(wheel<0 && tab_first+TAB_ROWS<gs_view_pages()) ++tab_first;
+        if(wheel<0 && tab_first+TAB_ROWS<ps_house_pages(&book)) ++tab_first;
         if(wheel>0 && tab_first>0) --tab_first;
         gs_ui_update();
         return 1;

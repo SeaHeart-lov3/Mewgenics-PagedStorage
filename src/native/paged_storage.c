@@ -10,7 +10,7 @@
 #include "build_guard.h"
 #include "pages.h"
 
-#define GS_VERSION "0.2.15"
+#define GS_VERSION "0.2.16"
 #define GS_MAX_ITEMS 1024
 #define GS_MAX_BACKGROUNDS 800
 #define GS_COORD_LIMIT 2048
@@ -166,7 +166,7 @@ static GSUiState gs_ui;
 static const GSCell house_button_offset = {210.0, 51.0};
 static const GSCell equipment_button_offset = {190.0, 59.0};
 #define GS_BUTTON_SCALE 1.5
-static GSControl tabs[TAB_ROWS][6], counter, full_counter, flash, extra_cells[36];
+static GSControl tabs[TAB_ROWS+1][3], counter, full_counter, flash, extra_cells[36];
 static DWORD flash_until;
 static int tab_hover=-1, extra_count;
 static int page_point(double *p);
@@ -406,7 +406,7 @@ static void gs_control_hide(GSControl *c) {
 }
 
 static void hide_pages(void) {
-    for(int i=0;i<TAB_ROWS;i++) for(int j=0;j<6;j++) gs_control_hide(&tabs[i][j]);
+    for(int i=0;i<=TAB_ROWS;i++) for(int j=0;j<3;j++) gs_control_hide(&tabs[i][j]);
     hide_extra_cells();
     gs_control_hide(&counter);
     gs_control_hide(&full_counter);
@@ -871,7 +871,7 @@ static DWORD WINAPI gs_initialize(void *ignored) {
     }
     for (int i = 0; i < 6; ++i) gs_ui.button[i].layer = 39;
     for(int i=0;i<36;i++) extra_cells[i].layer=38;
-    for(int i=0;i<TAB_ROWS;i++) for(int j=0;j<6;j++) tabs[i][j].layer=40;
+    for(int i=0;i<=TAB_ROWS;i++) for(int j=0;j<3;j++) tabs[i][j].layer=40;
     /* Keep all storage overlays in the same camera as the page tabs. */
     counter.layer=full_counter.layer=flash.layer=40;
     gs_active = 1;

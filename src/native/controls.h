@@ -29,12 +29,18 @@ static double gs_page_control_y(GSCell origin,double y) {
     return gs.equipment?2.0*origin.y+gs.height[0]-y:y;
 }
 
+/* The extra control sits one step above the scrolling numeric strip. */
+static int tab_page(int row) {
+    int count=ps_house_pages(&book);
+    if(row==TAB_ROWS) return gs.equipment ? count : -1;
+    return tab_first+row<count ? tab_first+row : -1;
+}
+
 static int tab_at(const double *p) {
     double s=gs.span[0]/600.0;
     double x=p[0]/s-TAB_X, y=p[1]/s-TAB_Y;
-    if(!(x>=0 && x<TAB_WIDTH && y>=0 && y<TAB_STEP*TAB_ROWS)) return -1;
-    int page=tab_first+(int)(y/TAB_STEP);
-    return page<gs_view_pages() ? page : -1;
+    if(!(x>=0 && x<TAB_WIDTH && y>=-TAB_STEP && y<TAB_STEP*TAB_ROWS)) return -1;
+    return tab_page(y<0 ? TAB_ROWS : (int)(y/TAB_STEP));
 }
 
 static int storage_full(void) {
@@ -68,20 +74,18 @@ static void show_pages(GSCell origin,double s) {
     int hovered=page_point(p)?tab_at(p):-1;
     if(hovered>=0 && hovered!=tab_hover && !gs_ui.captured_click) gs_sort_sound(0);
     tab_hover=hovered;
-    int pages=gs_view_pages();
-    int qpage=gs.equipment && book.quest_page>0 ? book.quest_page-1 : -1;
     const char *symbols[]={"PSTab","PSActive","PSTarget","PSStarTab","PSStarActive","PSStarTarget"};
     wchar_t buffer[24];
-    for(int i=0;i<TAB_ROWS;i++) {
-        int page=tab_first+i;
+    for(int i=0;i<=TAB_ROWS;i++) {
+        int page=tab_page(i);
         int state=page==book.current?1:page==hovered?2:0;
-        if(page==qpage) state+=3;
-        for(int j=0;j<6;j++) if(j!=state || page>=pages) gs_control_hide(&tabs[i][j]);
-        if(page>=pages) continue;
+        for(int j=0;j<3;j++) if(j!=state || page<0) gs_control_hide(&tabs[i][j]);
+        if(page<0) continue;
+        int star=i==TAB_ROWS;
         GSControl *tab=&tabs[i][state];
-        double ty=gs_page_control_y(origin,top-(TAB_Y+i*TAB_STEP)*s);
-        gs_control_show(tab,symbols[state],origin.x+TAB_X*s,ty,scale);
-        if(page==qpage) continue;
+        double ty=gs_page_control_y(origin,top-(TAB_Y+(star?-1:i)*TAB_STEP)*s);
+        gs_control_show(tab,symbols[state+(star?3:0)],origin.x+TAB_X*s,ty,scale);
+        if(star) continue;
         swprintf(buffer,24,L"%d",page+1);
         label(tab,buffer);
     }

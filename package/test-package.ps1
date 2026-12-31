@@ -1,8 +1,8 @@
 ﻿$ErrorActionPreference='Stop'
 $dir=[IO.Directory]::CreateDirectory("$PWD\build\安装 测试-$([guid]::NewGuid())").FullName
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.15-Steam.zip",$dir)
-$stage="$dir\PagedStorage-0.2.15-Steam"
+[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.16-Steam.zip",$dir)
+$stage="$dir\PagedStorage-0.2.16-Steam"
 . "$stage\data\setup.ps1"
 $steam="$dir\Steam"
 $lib="$dir\游戏 库"
@@ -29,6 +29,30 @@ foreach($prior in '','-windowed -modpaths \"D:\\other mod\"','-windowed'){
     Write-Host $o.Value
     if(([regex]::Matches($o.Value,'-modpaths')).Count -ne 1 -or !$o.Value.Contains('PagedStorage') -or !(Test-Path "$game\mods\PagedStorage.dll")){throw 'bad install'}
     if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$game\mods\PagedStorage.dll")).Contains('page-test')){throw 'marker'}
+    $installed=[IO.File]::ReadAllText($cfg)
+    $manifest="$game\.PagedStorage-install\state.json"
+    $dll="$game\mods\PagedStorage.dll"
+    $expected=(Get-FileHash $dll).Hash
+    $state=Get-Content $manifest -Raw -Encoding UTF8|ConvertFrom-Json
+    'previous release'|Set-Content $dll
+    ($state.Files|Where-Object Name -eq 'mods\PagedStorage.dll').Hash=(Get-FileHash $dll).Hash
+    $state|ConvertTo-Json -Depth 5|Set-Content $manifest -Encoding UTF8
+    if(!$prior){
+        $swf="$game\mods\PagedStorage\swfs\paged_storage.swf"
+        'old swf'|Set-Content $swf
+        ($state.Files|Where-Object Name -eq 'mods\PagedStorage\swfs\paged_storage.swf').Hash=(Get-FileHash $swf).Hash
+        $state|ConvertTo-Json -Depth 5|Set-Content $manifest -Encoding UTF8
+        $before=(Get-FileHash $manifest).Hash
+        $handle=[IO.File]::Open($swf,'Open','Read','Read')
+        $failed=$false
+        try{Invoke-Package $steam install}catch{$failed=$true}finally{$handle.Dispose()}
+        if(!$failed -or (Get-Content $dll) -ne 'previous release' -or (Get-FileHash $manifest).Hash -ne $before){throw 'rollback'}
+    }
+    Invoke-Package $steam install
+    if((Get-FileHash $dll).Hash -ne $expected -or [IO.File]::ReadAllText($cfg) -cne $installed){throw 'upgrade'}
+    $last=Get-ChildItem "$game\.PagedStorage-backups" -Directory|Sort-Object Name|Select-Object -Last 1
+    if((Get-Content "$($last.FullName)\PagedStorageLayouts\test.pages") -ne 'TEST'){throw 'layout backup'}
+    Invoke-Package $steam install
     Invoke-Package $steam uninstall
     if([IO.File]::ReadAllText($cfg) -cne $raw -or (Get-Content $layout) -ne 'TEST'){throw 'config'}
     if($prior){if((Get-Content "$game\mods\PagedStorage.dll") -ne 'old' -or !(Test-Path "$game\version.dll")){throw 'old'}}

@@ -4,7 +4,7 @@ Organize items across numbered pages at home and use the same layout when choosi
 
 **Windows · Steam · Mewgenics 1.2.21765 (build 27561992)**
 
-[Download v0.2.15 for Steam](https://github.com/SeaHeart-lov3/Mewgenics-PagedStorage/releases/download/v0.2.15/PagedStorage-0.2.15-Steam.zip) · [English and Chinese instructions](package/README.txt)
+[Download v0.2.16 for Steam](https://github.com/SeaHeart-lov3/Mewgenics-PagedStorage/releases/download/v0.2.16/PagedStorage-0.2.16-Steam.zip) · [English and Chinese instructions](package/README.txt)
 
 ## Install
 
@@ -14,11 +14,15 @@ Organize items across numbered pages at home and use the same layout when choosi
 
 To remove the mod, quit the game and Steam and run `Uninstall.bat`. Saves and page layouts are preserved. The installer prompts and status messages are in Chinese.
 
+## Upgrade
+
+Exit the game and Steam. Run the new `Install.bat` directly. It backs up all page layouts and the files being replaced under `.PagedStorage-backups` in the game directory. Your existing page files and Steam launch options stay in place.
+
 ## Using the mod
 
 Click the two-rectangle button beside the four original sort buttons. Click a numbered tab to switch pages. At home, drag an item onto another to swap them, or drop it onto a tab to move it. Filling the last empty page creates another one. Pages share the game's storage limit.
 
-Before an adventure, click gear to equip it. Unequipped items return to their slots. This view leaves your home layout unchanged. Quest items appear on the star tab. Use an original sort mode to interact with them.
+Before an adventure, click gear to equip it. Unequipped items return to their slots. This view leaves your home layout unchanged. The star tab stays above the scrolling page numbers, even when there are no quest items. Use an original sort mode to interact with them.
 
 ## Build from source
 

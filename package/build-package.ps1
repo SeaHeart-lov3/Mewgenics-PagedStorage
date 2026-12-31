@@ -4,7 +4,7 @@ Push-Location "$PSScriptRoot\.."
 try{
     & .\build.ps1
     $dest=[IO.Path]::GetFullPath("$PWD\dist")
-    $name='PagedStorage-0.2.15-Steam'
+    $name='PagedStorage-0.2.16-Steam'
     $stage="$dest\$name"
     $data="$stage\data"
     $files="$data\files"

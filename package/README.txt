@@ -1,4 +1,4 @@
-Version v0.2.15
+Version v0.2.16
 Compatible with Mewgenics 1.2.21765
 
 
@@ -18,7 +18,7 @@ Features
 - Click an item to equip it, just as in the base game.
 - Equipped items leave their slots empty and return to them when unequipped.
 - Changing equipment before an adventure leaves your home storage layout intact.
-- Quest items automatically appear on a separate ★ tab.
+- Quest items automatically appear on the ★ tab pinned above the numbered tabs.
 
 
 How to Use
@@ -35,7 +35,7 @@ All pages share the original storage capacity. Adding pages does not give you ex
 Installation and Removal
 Install
 1. Completely exit both the game and Steam.
-2. Extract the ZIP file and double-click Install.bat.
+2. Extract the ZIP and run Install.bat. Upgrades back up your layouts automatically. No uninstall is needed.
 3. Reopen Steam and launch the game as usual.
 Uninstall
 1. Completely exit both the game and Steam.
@@ -49,7 +49,7 @@ Notes
 - We strongly recommend backing up your saves before installing the mod!
 
 
-版本：v0.2.15
+版本：v0.2.16
 适配游戏版本：1.2.21765
 
 
@@ -69,7 +69,7 @@ Notes
 - 点击物品即可装备，操作方式与原版一致。
 - 已装备物品保留原有空位，卸下后自动归位。
 - 战前操作不会改变家庭仓库的整理布局。
-- 任务道具自动归入专属 ★ 标签页。
+- 任务道具自动归入固定在数字页上方的 ★ 标签页。
 
 
 使用方法
@@ -86,7 +86,7 @@ Notes
 安装与卸载
 安装
 1. 完全退出游戏和 Steam。
-2. 解压安装包，双击 Install.bat。
+2. 解压后双击 Install.bat。升级时自动备份分页布局，无需先卸载。
 3. 重新打开 Steam，正常启动游戏。
 卸载
 1. 完全退出游戏和 Steam。

@@ -93,6 +93,54 @@ function Restore-Original($game,$backup,$files){
         if([IO.Directory]::Exists($dir) -and ![IO.Directory]::GetFileSystemEntries($dir).Length){[IO.Directory]::Delete($dir)}
     }
 }
+function Update-PagedStorage($game,$store,$payload){
+    $manifest="$store\state.json"
+    $state=Get-Content -LiteralPath $manifest -Raw -Encoding UTF8|ConvertFrom-Json
+    $paths=@('mods\PagedStorage.dll','mods\PagedStorage\modinfo.gon','mods\PagedStorage\swfs\swflist.gon.append','mods\PagedStorage\swfs\paged_storage.swf')
+    $changes=@()
+    foreach($rel in $paths){
+        $entry=@($state.Files|Where-Object {$_.Name -eq $rel})
+        if($entry.Count -ne 1 -or (Get-FileHash -LiteralPath "$game\$rel").Hash -ne $entry[0].Hash){
+            throw "安装记录与文件不一致，未覆盖 $rel"
+        }
+        $hash=(Get-FileHash -LiteralPath "$payload\$rel").Hash
+        if($hash -ne $entry[0].Hash){
+            $changes+=$rel
+            $entry[0].Hash=$hash
+        }
+    }
+    if(!$changes.Count){Write-Host '已安装此版本。';return}
+    $backup=Join-Path $game ('.PagedStorage-backups\'+(Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'))
+    Copy-Checked $manifest "$backup\state.json"
+    $layouts="$game\mods\PagedStorageLayouts"
+    if([IO.Directory]::Exists($layouts)){
+        foreach($layout in [IO.Directory]::GetFiles($layouts,'*.pages')){
+            Copy-Checked $layout (Join-Path "$backup\PagedStorageLayouts" ([IO.Path]::GetFileName($layout)))
+        }
+    }
+    foreach($rel in $changes){Copy-Checked "$game\$rel" "$backup\$rel"}
+    $id=[guid]::NewGuid()
+    $pending="$store\update-$id.json"
+    $done=@()
+    try{
+        $state|ConvertTo-Json -Depth 5|Set-Content -LiteralPath $pending -Encoding UTF8
+        foreach($rel in $changes){
+            Copy-Checked "$payload\$rel" "$game\$rel.$id.pending"
+            [IO.File]::Replace("$game\$rel.$id.pending","$game\$rel","$backup\$rel.rollback")
+            $done+=$rel
+        }
+        [IO.File]::Replace($pending,$manifest,"$backup\state.rollback")
+    }catch{
+        foreach($rel in $done){Copy-Checked "$backup\$rel" "$game\$rel"}
+        throw
+    }finally{
+        if([IO.File]::Exists($pending)){[IO.File]::Delete($pending)}
+        foreach($rel in $changes){
+            if([IO.File]::Exists("$game\$rel.$id.pending")){[IO.File]::Delete("$game\$rel.$id.pending")}
+        }
+    }
+    Write-Host "更新完成。已保留分页布局，备份位于 $backup"
+}
 function Invoke-Package($root,$mode){
     $game=Find-Game $root
     $store=Join-Path $game '.PagedStorage-install'
@@ -135,8 +183,12 @@ function Invoke-Package($root,$mode){
         Write-Host '卸载完成。已保留存档和分页数据。'
         return
     }
-    if([IO.Directory]::Exists($store)){throw '已有安装记录，请先卸载。'}
     if((Get-FileHash -LiteralPath "$game\Mewgenics.exe").Hash -ne '75FD129BD50CB7FC056530032F8846166795BAED48B3A0A745FC3E1DDB230428'){throw '游戏版本不匹配，仅支持 1.2.21765（27561992）。'}
+    if([IO.File]::Exists($manifest)){
+        Update-PagedStorage $game $store "$PSScriptRoot\files"
+        return
+    }
+    if([IO.Directory]::Exists($store)){throw '原安装记录缺失，未覆盖文件。'}
     $accounts=@(foreach($dir in Get-ChildItem -LiteralPath "$root\userdata" -Directory){
         $cfg=Join-Path $dir.FullName 'config\localconfig.vdf'
         if($dir.Name -match '^\d+$' -and [IO.File]::Exists($cfg) -and (Read-Options $cfg)){$dir.Name}

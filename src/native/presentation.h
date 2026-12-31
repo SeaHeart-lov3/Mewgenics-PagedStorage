@@ -1,10 +1,10 @@
 /* Only the independent sidecar records page order. The native list remains intact. */
 static int gs_view_pages(void) {
-    return ps_view_pages(&book, gs.equipment);
+    return ps_house_pages(&book) + (gs.equipment ? 1 : 0);
 }
 
 static int gs_quest_page(int page) {
-    return book.quest_page > 0 && page == book.quest_page - 1;
+    return gs.equipment && page == ps_house_pages(&book);
 }
 
 static void save_pages(void) {
@@ -30,9 +30,11 @@ static int storage_capacity(void) {
 }
 
 static void reveal_tab(void) {
-    if(book.current<tab_first) tab_first=book.current;
-    if(book.current>=tab_first+TAB_ROWS) tab_first=book.current-TAB_ROWS+1;
-    int end=gs_view_pages()-TAB_ROWS;
+    if(!gs_quest_page(book.current)) {
+        if(book.current<tab_first) tab_first=book.current;
+        if(book.current>=tab_first+TAB_ROWS) tab_first=book.current-TAB_ROWS+1;
+    }
+    int end=ps_house_pages(&book)-TAB_ROWS;
     if(tab_first>end) tab_first=end;
     if(tab_first<0) tab_first=0;
 }
@@ -40,7 +42,9 @@ static void reveal_tab(void) {
 /* Home supplies the complete inventory. Only the read-only equipment view
    may omit items temporarily. Stale IDs can be reused after an adventure. */
 static void gs_sync_items(const PSItem *live, int n, int dest, int reload) {
+    int keep_star = !reload && gs_quest_page(book.current);
     ps_sync_view(&book,live,n,dest,reload,gs.equipment);
+    if(keep_star) book.current=ps_house_pages(&book);
 }
 
 static void sync_storage(void) {
