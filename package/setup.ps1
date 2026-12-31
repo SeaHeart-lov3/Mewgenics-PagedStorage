@@ -1,0 +1,195 @@
+﻿$ErrorActionPreference='Stop'
+$utf8=New-Object Text.UTF8Encoding($false,$true)
+function Find-Game($root) {
+    $libs=@($root)
+    $index=Join-Path $root 'steamapps\libraryfolders.vdf'
+    if(Test-Path -LiteralPath $index){
+        foreach($line in [IO.File]::ReadAllLines($index)){
+            if($line -match '^\s*"path"\s+"([^"]+)"'){ $libs+=$Matches[1].Replace('\\','\') }
+        }
+    }
+    foreach($lib in $libs){
+        $acf=Join-Path $lib 'steamapps\appmanifest_686060.acf'
+        if(!(Test-Path -LiteralPath $acf)){continue}
+        if([IO.File]::ReadAllText($acf) -match '(?im)^\s*"installdir"\s+"([^"\\/]+)"'){
+            $game=Join-Path $lib ('steamapps\common\'+$Matches[1])
+            if(Test-Path -LiteralPath "$game\Mewgenics.exe"){return (Get-Item -LiteralPath $game).FullName}
+        }
+    }
+    throw '没有找到 Steam 版喵喵的结合。'
+}
+function Read-Options($file){
+    $raw=$utf8.GetString([IO.File]::ReadAllBytes($file))
+    $start=[regex]::Matches($raw,'(?im)^([ \t]*)"686060"[ \t]*\r?\n[ \t]*\{[ \t]*\r?\n')
+    if(!$start.Count){return}
+    if($start.Count -ne 1){throw '存在多个同名应用配置，未修改。'}
+    $m=$start[0];$indent=$m.Groups[1].Value
+    $pos=$m.Index+$m.Length
+    $head=$raw.Substring(0,$pos)
+    if($head -notmatch '(?im)^\s*"apps"\s*\{'){throw 'Steam 应用配置格式异常。'}
+    $end=[regex]::Match($raw.Substring($pos),'(?m)^'+$indent+'\}[ \t]*\r?$')
+    if(!$end.Success){throw '无法确认游戏配置边界。'}
+    $body=$raw.Substring($pos,$end.Index)
+    $opt=[regex]::Matches($body,'(?im)^[ \t]*"LaunchOptions"[ \t]+"((?:\\.|[^"\\\r\n])*)"[ \t]*\r?$')
+    if($opt.Count -gt 1 -or (!$opt.Count -and $body -match '"LaunchOptions"')){throw '启动选项格式不支持。'}
+    $nl=if($raw.Contains("`r`n")){"`r`n"}else{"`n"}
+    $val='';$prefix=$indent+"`t`"LaunchOptions`"`t`t`"";$suffix='"'+$nl
+    if($opt.Count){$v=$opt[0].Groups[1];$pos+=$v.Index;$val=$v.Value;$prefix='';$suffix=''}
+    [pscustomobject]@{File=$file;Raw=$raw;Pos=$pos;Value=$val;Prefix=$prefix;Suffix=$suffix;Exists=[bool]$opt.Count}
+}
+function Set-OptionsText($o,$value,$removeLine){
+    if($removeLine -and $o.Exists -and !$value){
+        $a=$o.Raw.LastIndexOf("`n",$o.Pos)+1;$b=$o.Raw.IndexOf("`n",$o.Pos)+1
+        return $o.Raw.Remove($a,$b-$a)
+    }
+    return $o.Raw.Remove($o.Pos,$o.Value.Length).Insert($o.Pos,$o.Prefix+$value+$o.Suffix)
+}
+function Write-Options($o,$text){
+    if($text -ceq $o.Raw){return}
+    if($utf8.GetString([IO.File]::ReadAllBytes($o.File)) -cne $o.Raw){throw 'Steam 配置已变化，请退出 Steam 后重试。'}
+    $tmp=$o.File+'.'+[guid]::NewGuid()
+    try{
+        [IO.File]::WriteAllText($tmp,$text,$utf8)
+        $null=Read-Options $tmp
+        [IO.File]::Replace($tmp,$o.File,($tmp+'.bak'))
+        [IO.File]::Delete($tmp+'.bak')
+    }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+}
+function Add-ModPath($o,$path){
+    $arg='\"'+$path.Replace('\','\\')+'\"'
+    $old=$o.Value
+    if($old -match '(?i)PagedStorage|%command%'){throw '已有分页仓库路径或自定义启动器，请先检查 Steam 启动选项。'}
+    $m=[regex]::Match($old,'(?i)(?:^|\s)-modpaths(?=\s|$)')
+    if($m.Success){$at=$m.Index+$m.Length;$part=' '+$arg}
+    else{$at=$old.Length;$part='-modpaths '+$arg;if($old){$part=' '+$part}}
+    [pscustomobject]@{Old=$old;New=$old.Insert($at,$part);Part=$part;Arg=$arg;Created=!$o.Exists}
+}
+function Remove-ModPath($o,$state){
+    if($o.Value -ceq $state.New){return Set-OptionsText $o $state.Old $state.Created}
+    $arg=[string]$state.Arg
+    $v=$o.Value
+    if(!$v.Contains($arg)){
+        if($v -match 'PagedStorage'){throw '启动路径已手动更改，请先从 Steam 启动选项中移除 PagedStorage。'}
+        return $o.Raw
+    }
+    $v=$v.Replace(' '+$arg,'')
+    if($v.Contains($arg)){throw '启动选项已更改，请先移除 PagedStorage 路径。'}
+    if($state.Part -match '-modpaths'){$v=$v -replace '(?i)(^|\s)-modpaths(?=\s+-|\s*$)',''}
+    return Set-OptionsText $o $v.Trim() $state.Created
+}
+function Copy-Checked($src,$dst){
+    $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
+    [IO.File]::Copy($src,$dst,$true)
+    if((Get-FileHash -LiteralPath $src).Hash -ne (Get-FileHash -LiteralPath $dst).Hash){throw "文件验证失败 $dst"}
+}
+function Restore-Original($game,$backup,$files){
+    foreach($rel in $files){
+        $dest=Join-Path $game $rel
+        if([IO.File]::Exists("$backup\$rel")){Copy-Checked "$backup\$rel" $dest}
+        else{[IO.File]::Delete($dest)}
+    }
+    foreach($sub in 'mods\PagedStorage\swfs','mods\PagedStorage','mods'){
+        $dir=Join-Path $game $sub
+        if([IO.Directory]::Exists($dir) -and ![IO.Directory]::GetFileSystemEntries($dir).Length){[IO.Directory]::Delete($dir)}
+    }
+}
+function Invoke-Package($root,$mode){
+    $game=Find-Game $root
+    $store=Join-Path $game '.PagedStorage-install'
+    $manifest="$store\state.json"
+    $files=@('mods\PagedStorage.dll','mods\PagedStorage\modinfo.gon','mods\PagedStorage\swfs\swflist.gon.append','mods\PagedStorage\swfs\paged_storage.swf','version.dll','chainloader.ini')
+    Write-Host $game
+    if($mode -eq 'uninstall'){
+        if(![IO.File]::Exists($manifest)){throw '未找到本安装包的安装记录，未删除任何游戏文件。'}
+        $state=Get-Content -LiteralPath $manifest -Raw -Encoding UTF8|ConvertFrom-Json
+        if($state.Account -notmatch '^\d+$'){throw '账号记录异常。'}
+        $o=Read-Options "$root\userdata\$($state.Account)\config\localconfig.vdf"
+        if(!$o){throw '找不到原账号的游戏配置。'}
+        $new=Remove-ModPath $o $state.Options
+        $owned=@()
+        foreach($item in $state.Files){
+            $rel=$item.Name
+            if($files -notcontains $rel){throw '安装清单异常。'}
+            $dst=Join-Path $game $rel
+            if([IO.File]::Exists($dst) -and (Get-FileHash -LiteralPath $dst).Hash -ne $item.Hash){throw "安装后文件已改变，已停止以免覆盖 $rel"}
+            $owned+=$rel
+        }
+        $rollback="$store\undo"
+        foreach($rel in $owned){if([IO.File]::Exists("$game\$rel")){Copy-Checked "$game\$rel" "$rollback\$rel"}}
+        try{
+            Restore-Original $game "$store\original" $owned
+            Write-Options $o $new
+        }catch{Restore-Original $game $rollback $owned;throw}
+        [IO.File]::Delete($manifest)
+        foreach($sub in 'undo','original'){
+            foreach($rel in $owned){
+                $path=Join-Path "$store\$sub" $rel
+                if([IO.File]::Exists($path)){[IO.File]::Delete($path)}
+            }
+            foreach($folder in 'mods\PagedStorage\swfs','mods\PagedStorage','mods',''){
+                $dir="$store\$sub\$folder"
+                if([IO.Directory]::Exists($dir) -and ![IO.Directory]::GetFileSystemEntries($dir).Length){[IO.Directory]::Delete($dir)}
+            }
+        }
+        if(![IO.Directory]::GetFileSystemEntries($store).Length){[IO.Directory]::Delete($store)}
+        Write-Host '卸载完成。已保留存档和分页数据。'
+        return
+    }
+    if([IO.Directory]::Exists($store)){throw '已有安装记录，请先卸载。'}
+    if((Get-FileHash -LiteralPath "$game\Mewgenics.exe").Hash -ne '75FD129BD50CB7FC056530032F8846166795BAED48B3A0A745FC3E1DDB230428'){throw '游戏版本不匹配，仅支持 1.2.21765（27561992）。'}
+    $accounts=@(foreach($dir in Get-ChildItem -LiteralPath "$root\userdata" -Directory){
+        $cfg=Join-Path $dir.FullName 'config\localconfig.vdf'
+        if($dir.Name -match '^\d+$' -and [IO.File]::Exists($cfg) -and (Read-Options $cfg)){$dir.Name}
+    })
+    if(!$accounts.Count){throw '请先用 Steam 启动一次原版游戏，退出游戏和 Steam 后再安装。'}
+    $account=$accounts[0]
+    if($accounts.Count -gt 1){
+        Write-Host "可选 Steam 账号 ID  $($accounts -join '  ')"
+        $account=Read-Host '输入要安装的账号 ID'
+        if($accounts -notcontains $account){throw '账号不匹配。'}
+    }
+    $o=Read-Options "$root\userdata\$account\config\localconfig.vdf"
+    $opts=Add-ModPath $o "$game\mods\PagedStorage"
+    $new=Set-OptionsText $o $opts.New $false
+    $payload="$PSScriptRoot\files"
+    $list=@()
+    foreach($rel in $files){
+        $hash=(Get-FileHash -LiteralPath "$payload\$rel").Hash
+        if($rel -eq 'version.dll' -and [IO.File]::Exists("$game\$rel")){
+            if((Get-FileHash -LiteralPath "$game\$rel").Hash -ne $hash){throw '现有 version.dll 与随包加载器不同，未覆盖。'}
+            continue
+        }
+        if($rel -eq 'chainloader.ini' -and [IO.File]::Exists("$game\$rel")){
+            $ini=[IO.File]::ReadAllText("$game\$rel")
+            if($ini -match '(?im)^\s*Enabled\s*=\s*[0nf]' -or ($ini -match '(?im)^\s*ScanPath\s*=\s*([^\r\n]+)' -and $Matches[1].Trim() -ne 'mods')){throw '现有加载器未启用 mods 目录。'}
+            continue
+        }
+        $list+=[pscustomobject]@{Name=$rel;Hash=$hash}
+    }
+    $null=[IO.Directory]::CreateDirectory($store)
+    $changed=@()
+    try{
+        foreach($item in $list){
+            $rel=$item.Name
+            if([IO.File]::Exists("$game\$rel")){Copy-Checked "$game\$rel" "$store\original\$rel"}
+            $changed+=$rel
+            Copy-Checked "$payload\$rel" "$game\$rel"
+        }
+        @{Account=$account;Options=$opts;Files=$list}|ConvertTo-Json -Depth 5|Set-Content -LiteralPath $manifest -Encoding UTF8
+        Write-Options $o $new
+    }catch{
+        Restore-Original $game "$store\original" $changed
+        [IO.Directory]::Move($store,$store+'.failed-'+[guid]::NewGuid())
+        throw
+    }
+    Write-Host '安装完成。请从 Steam 启动游戏。'
+}
+if($MyInvocation.InvocationName -ne '.'){
+    try{
+        if($args[0] -notin 'install','uninstall'){throw '请运行安装或卸载脚本。'}
+        if(Get-Process -Name steam,Mewgenics -ErrorAction SilentlyContinue){throw '请完全退出游戏和 Steam（托盘右键退出），再运行本脚本。'}
+        $root=(Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam').SteamPath
+        Invoke-Package $root $args[0]
+    }catch{Write-Host $_.Exception.Message -ForegroundColor Red;exit 1}
+}
+
