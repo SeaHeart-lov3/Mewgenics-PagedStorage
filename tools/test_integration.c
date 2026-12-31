@@ -262,7 +262,50 @@ static void equipment_layout_read_only(void) {
     puts("Equipment layout save is read-only; house layout save still works.");
 }
 
+static void home_after_adventure(void) {
+    memset(&gs,0,sizeof gs);
+    memset(&book,0,sizeof book);
+    gs_mode=2;
+    book_ready=1;
+    gs.span[0]=gs.height[0]=16.69;
+    gs.native_columns[0]=11;
+    gs.native_scale=4.0/11;
+    gs.native_extent=16.0/11;
+    gs.native_half=8.0/11;
+    PSItem live[103];
+    for(int i=0;i<103;i++) live[i]=(PSItem){i+1,1000+i,1,0};
+    /* Four expired rows reuse IDs of later, unrelated items. */
+    int holes[]={13,19,74,79};
+    int k=0,h=0;
+    book.count=107;
+    for(int i=0;i<107;i++) {
+        PSEntry *e=&book.entries[i];
+        e->page=i<88 ? 0 : 1;
+        if(h<4 && i==holes[h]) {
+            e->item=(PSItem){81+h,2000+h,1,0};
+            h++;
+        } else e->item=live[k++];
+    }
+    gs.count=103;
+    for(int i=0;i<103;i++) gs.drawers[i].item_id=live[i].id;
+    gs_sync_items(live,103,0,1);
+    assert(book.count==103 && ps_count(&book,0)==84 && ps_count(&book,1)==19);
+    gs_apply_grid();
+    assert(gs.page_count==84);
+    for(int i=0;i<84;i++) assert(page_occupant(i)==&gs.drawers[i] && gs.drawers[i].ordinal==i);
+    PSBook clean=book;
+    gs_sync_items(live,103,0,1);
+    assert(ps_book_equal(&book,&clean));
+    gs_sync_items(live+1,102,0,0);
+    assert(book.count==102 && ps_at(&book,0,0)==2);
+    gs_sync_items(NULL,0,0,1);
+    assert(!book.count && ps_pages(&book)==1);
+    memset(&gs,0,sizeof gs);
+    puts("Home sync: expired rows, reused IDs, compact grid and empty inventory passed.");
+}
+
 int main(void) {
+    home_after_adventure();
     full_warning();
     native_round_trip();
     equipment_round_trip();

@@ -1,4 +1,4 @@
-Version v0.2.14
+Version v0.2.15
 Compatible with Mewgenics 1.2.21765
 
 
@@ -49,7 +49,7 @@ Notes
 - We strongly recommend backing up your saves before installing the mod!
 
 
-版本：v0.2.14
+版本：v0.2.15
 适配游戏版本：1.2.21765
 
 

@@ -10,7 +10,7 @@
 #include "build_guard.h"
 #include "pages.h"
 
-#define GS_VERSION "0.2.14"
+#define GS_VERSION "0.2.15"
 #define GS_MAX_ITEMS 1024
 #define GS_MAX_BACKGROUNDS 800
 #define GS_COORD_LIMIT 2048

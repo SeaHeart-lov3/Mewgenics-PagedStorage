@@ -1,8 +1,8 @@
 ﻿$ErrorActionPreference='Stop'
 $dir=[IO.Directory]::CreateDirectory("$PWD\build\安装 测试-$([guid]::NewGuid())").FullName
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.14-Steam.zip",$dir)
-$stage="$dir\PagedStorage-0.2.14-Steam"
+[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.15-Steam.zip",$dir)
+$stage="$dir\PagedStorage-0.2.15-Steam"
 . "$stage\data\setup.ps1"
 $steam="$dir\Steam"
 $lib="$dir\游戏 库"

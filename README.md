@@ -4,7 +4,7 @@ Organize items across numbered pages at home and use the same layout when choosi
 
 **Windows · Steam · Mewgenics 1.2.21765 (build 27561992)**
 
-[Download v0.2.14 for Steam](https://github.com/SeaHeart-lov3/Mewgenics-PagedStorage/releases/download/v0.2.14/PagedStorage-0.2.14-Steam.zip) · [English and Chinese instructions](package/README.txt)
+[Download v0.2.15 for Steam](https://github.com/SeaHeart-lov3/Mewgenics-PagedStorage/releases/download/v0.2.15/PagedStorage-0.2.15-Steam.zip) · [English and Chinese instructions](package/README.txt)
 
 ## Install
 

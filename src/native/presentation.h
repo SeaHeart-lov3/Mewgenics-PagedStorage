@@ -37,6 +37,12 @@ static void reveal_tab(void) {
     if(tab_first<0) tab_first=0;
 }
 
+/* Home supplies the complete inventory. Only the read-only equipment view
+   may omit items temporarily. Stale IDs can be reused after an adventure. */
+static void gs_sync_items(const PSItem *live, int n, int dest, int reload) {
+    ps_sync_view(&book,live,n,dest,reload,gs.equipment);
+}
+
 static void sync_storage(void) {
     static int last_trash;
     wchar_t path[MAX_PATH];
@@ -81,7 +87,7 @@ static void sync_storage(void) {
         gs.capacity=storage_capacity();
         gs.items[0]=normal_items;
         gs.items[1]=0;
-        ps_sync_view(&book,live,n,0,reload,1);
+        gs_sync_items(live,n,0,reload);
     } else {
         for(int i=0;i<gs.count;i++) {
             GSDrawer *d=&gs.drawers[i];
@@ -95,23 +101,12 @@ static void sync_storage(void) {
             }
             live[n++]=(PSItem){b->id,b->type,b->condition,b->quest?1:0};
         }
-        if(!reload) {
-            for(int i=0;i<gs.count;i++) {
-                GSDrawer *d=&gs.drawers[i];
-                if(d->side && d->item_id) ps_remove_id(&book,d->item_id);
-            }
-        } else {
-            for(int i=0;i<gs.count;i++) {
-                GSDrawer *d=&gs.drawers[i];
-                if(d->side && d->item_id) ps_remove_id(&book,d->item_id);
-            }
-        }
         gs.capacity=storage_capacity();
         /* Some native transfers rebuild on the next frame, after the click returns. */
         int receiving=!reload && gs_mode==2 && (returning_from_trash ||
             (gs.items[1]<last_trash && n>book.count));
         last_trash=gs.items[1];
-        ps_sync_view(&book,live,n,receiving?book.current:0,reload,1);
+        gs_sync_items(live,n,receiving?book.current:0,reload);
     }
     if(reload) {
         wcscpy(gs_layout_file,path);
@@ -236,7 +231,7 @@ static void gs_apply_grid(void) {
                     if(!d->side && d->item_id==e->item.id) { match=d; break; }
                 }
             }
-            if(!match) continue;
+            if(!match || match->ordinal>=0) continue;
             int slot=gs.page_count++;
             /* Native equipment slots share the drawer with the inventory.
                Keep its place in the book, but leave its native target alone. */
