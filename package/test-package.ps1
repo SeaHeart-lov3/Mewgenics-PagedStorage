@@ -1,8 +1,8 @@
 ﻿$ErrorActionPreference='Stop'
 $dir=[IO.Directory]::CreateDirectory("$PWD\build\安装 测试-$([guid]::NewGuid())").FullName
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.18-Steam.zip",$dir)
-$stage="$dir\PagedStorage-0.2.18-Steam"
+[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\PagedStorage-0.2.19-Steam.zip",$dir)
+$stage="$dir\PagedStorage-0.2.19-Steam"
 . "$stage\data\setup.ps1"
 $steam="$dir\Steam"
 $lib="$dir\游戏 库"
@@ -17,7 +17,18 @@ $layout="$game\mods\PagedStorageLayouts\test.pages"
 'TEST'|Set-Content $layout
 foreach($prior in '','-windowed -modpaths \"D:\\other mod\"','-windowed'){
     $launch=if($prior){"`t`t`"LaunchOptions`"`t`"$prior`"`r`n"}else{''}
-    $raw="`"apps`"`r`n{`r`n`t`"686060`"`r`n`t{`r`n"+$launch+"`t`t`"cloud`"`r`n`t`t{`r`n`t`t}`r`n`t}`r`n}`r`n"
+    $other='"686060"|{|"LaunchOptions" "ignore { }"|}|'
+    $head='"UserLocalConfigStore"|{|"Other"|{|'+$other+'}|"Software"|{|"Valve"|{|"Steam"|{|"Apps"|{|'
+    $app='"686060"|{|"cloud"|{|"LaunchOptions" "nested"|}|'+$launch+'}|'
+    $tail='}|}|}|}|"Extra"|{|'+$other+'}|}|'
+    $nl=if($prior){"`n"}else{"`r`n"}
+    $raw=($head+$app+$tail).Replace('|',"`r`n").Replace("`r`n",$nl)
+    foreach($bad in (($head+$app+$app+$tail),($head+'"686060"|{|"LaunchOptions" "a"|"LaunchOptions" "b"|}|'+$tail))){
+        [IO.File]::WriteAllText($cfg,$bad.Replace('|',$nl),$utf8)
+        try{Read-Options $cfg;throw 'duplicate accepted'}catch{if($_.Exception.Message -notmatch '多个|重复'){throw}}
+    }
+    [IO.File]::WriteAllText($cfg,($head+$tail).Replace('|',$nl),$utf8)
+    if(Read-Options $cfg){throw 'wrong branch'}
     [IO.File]::WriteAllText($cfg,$raw,$utf8)
     if($prior){
         Copy-Item "$stage\data\files\version.dll" $game -Force
@@ -26,6 +37,7 @@ foreach($prior in '','-windowed -modpaths \"D:\\other mod\"','-windowed'){
     }
     Invoke-Package $steam install
     $o=Read-Options $cfg
+    if(($prior -and $o.Value.Replace((Add-ModPath ([pscustomobject]@{Value=$prior;Exists=$true}) "$game\mods\PagedStorage").Part,'') -cne $prior) -or !$o.Raw.Contains($other.Replace('|',$nl)) -or !$o.Raw.Contains('"nested"')){throw 'unrelated settings changed'}
     Write-Host $o.Value
     if(([regex]::Matches($o.Value,'-modpaths')).Count -ne 1 -or !$o.Value.Contains('PagedStorage') -or !(Test-Path "$game\mods\PagedStorage.dll")){throw 'bad install'}
     if([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$game\mods\PagedStorage.dll")).Contains('page-test')){throw 'marker'}
@@ -66,7 +78,11 @@ foreach($prior in '','-windowed -modpaths \"D:\\other mod\"','-windowed'){
         $choices=@(Get-LayoutChoices $game)
         if($choices.Count -ne 1 -or $choices[0].Count -ne 1){throw 'backup filtering'}
         $hash=(Get-FileHash $target).Hash
-        Request-LayoutRestore $game $choices[0]
+        # Only the disposable fixture is involved, independent of a live Steam session.
+        & {
+            function Get-Process { param($Name,$ErrorAction) }
+            Request-LayoutRestore $game $choices[0]
+        }
         if((Get-FileHash $target).Hash -ne $hash -or (Get-FileHash "$target.restore").Hash -ne $choices[0].Hash){throw 'restore request'}
     }
     Invoke-Package $steam uninstall

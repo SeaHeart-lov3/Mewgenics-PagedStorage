@@ -20,22 +20,39 @@ function Find-Game($root) {
 }
 function Read-Options($file){
     $raw=$utf8.GetString([IO.File]::ReadAllBytes($file))
-    $start=[regex]::Matches($raw,'(?im)^([ \t]*)"686060"[ \t]*\r?\n[ \t]*\{[ \t]*\r?\n')
-    if(!$start.Count){return}
-    if($start.Count -ne 1){throw '存在多个同名应用配置，未修改。'}
-    $m=$start[0];$indent=$m.Groups[1].Value
-    $pos=$m.Index+$m.Length
-    $head=$raw.Substring(0,$pos)
-    if($head -notmatch '(?im)^\s*"apps"\s*\{'){throw 'Steam 应用配置格式异常。'}
-    $end=[regex]::Match($raw.Substring($pos),'(?m)^'+$indent+'\}[ \t]*\r?$')
-    if(!$end.Success){throw '无法确认游戏配置边界。'}
-    $body=$raw.Substring($pos,$end.Index)
-    $opt=[regex]::Matches($body,'(?im)^[ \t]*"LaunchOptions"[ \t]+"((?:\\.|[^"\\\r\n])*)"[ \t]*\r?$')
-    if($opt.Count -gt 1 -or (!$opt.Count -and $body -match '"LaunchOptions"')){throw '启动选项格式不支持。'}
-    $nl=if($raw.Contains("`r`n")){"`r`n"}else{"`n"}
-    $val='';$prefix=$indent+"`t`"LaunchOptions`"`t`t`"";$suffix='"'+$nl
-    if($opt.Count){$v=$opt[0].Groups[1];$pos+=$v.Index;$val=$v.Value;$prefix='';$suffix=''}
-    [pscustomobject]@{File=$file;Raw=$raw;Pos=$pos;Value=$val;Prefix=$prefix;Suffix=$suffix;Exists=[bool]$opt.Count}
+    # Match structural lines only. Quoted values can contain braces and escaped quotes.
+    $target='UserLocalConfigStore/Software/Valve/Steam/apps/686060'
+    $stack=New-Object 'System.Collections.Generic.List[string]'
+    $pattern='(?im)^([ \t]*)(?:"([^"\r\n]*)"\s*\{[ \t]*\r?\n|\}[ \t]*\r?$|"LaunchOptions"([^\r\n]*))'
+    $found=$false;$inside=$false;$exists=$false
+    foreach($m in [regex]::Matches($raw.TrimStart([char]0xfeff),$pattern)){
+        if($m.Groups[2].Success){
+            $stack.Add($m.Groups[2].Value)
+            if($stack.Count -eq 6 -and ($stack -join '/') -eq $target){
+                if($found){throw 'Steam 的 apps 下存在多个喵喵的结合配置，未修改。'}
+                $found=$true;$inside=$true
+                $pos=$m.Index+$m.Length
+                $nl=if($m.Value.EndsWith("`r`n")){"`r`n"}else{"`n"}
+                $prefix=$m.Groups[1].Value+"`t`"LaunchOptions`"`t`t`""
+                $suffix='"'+$nl;$val=''
+            }
+        }elseif($m.Groups[3].Success){
+            if(!$inside -or $stack.Count -ne 6){continue}
+            $line=$m.Groups[3]
+            $opt=[regex]::Match($line.Value,'^[ \t]+"((?:\\.|[^"\\\r\n])*)"[ \t]*$')
+            if($exists -or !$opt.Success){throw '启动选项重复或格式不支持，未修改。'}
+            $exists=$true;$prefix='';$suffix=''
+            $pos=$line.Index+$opt.Groups[1].Index;$val=$opt.Groups[1].Value
+        }else{
+            if(!$stack.Count){throw 'Steam 配置括号不匹配，未修改。'}
+            if($stack.Count -eq 6){$inside=$false}
+            $stack.RemoveAt($stack.Count-1)
+        }
+    }
+    if($stack.Count){throw 'Steam 配置未闭合，未修改。'}
+    if(!$found){return}
+    if($raw.StartsWith([string][char]0xfeff,[StringComparison]::Ordinal)){$pos++}
+    [pscustomobject]@{File=$file;Raw=$raw;Pos=$pos;Value=$val;Prefix=$prefix;Suffix=$suffix;Exists=$exists}
 }
 function Set-OptionsText($o,$value,$removeLine){
     if($removeLine -and $o.Exists -and !$value){
@@ -50,7 +67,7 @@ function Write-Options($o,$text){
     $tmp=$o.File+'.'+[guid]::NewGuid()
     try{
         [IO.File]::WriteAllText($tmp,$text,$utf8)
-        $null=Read-Options $tmp
+        if(!(Read-Options $tmp)){throw '写入前校验失败。'}
         [IO.File]::Replace($tmp,$o.File,($tmp+'.bak'))
         [IO.File]::Delete($tmp+'.bak')
     }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
